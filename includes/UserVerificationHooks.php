@@ -18,7 +18,7 @@
  * @file
  * @ingroup extensions
  * @author thomas-topway-it <support@topway.it>
- * @copyright Copyright ©2024, https://wikisphere.org
+ * @copyright Copyright ©2024-2026, https://wikisphere.org
  */
 
 use MediaWiki\Extension\UserVerification\Aliases\Linker as LinkerClass;
@@ -140,6 +140,21 @@ class UserVerificationHooks {
 	 * @return bool
 	 */
 	public static function onSiteNoticeBefore( &$siteNotice, $skin ) {
+		$renderMessage = static function ( $messsage ) use ( $skin ) {
+			$out = $skin->getOutput();
+			$out->enableOOUI();
+			$out->addModules( [ 'ext.UserVerification.styles' ] );
+
+			return '<div class="userverification-sitenotice">'
+				// UserVerification::addHeaditem is used to retrieve
+				// the required styles before page loads
+				. new \OOUI\MessageWidget( [
+				'type' => 'warning',
+				'icon' => 'info',
+				'label' => new OOUI\HtmlSnippet( $messsage )
+			] ) . '</div>';
+		};
+
 		$user = $skin->getUser();
 		$title = $skin->getTitle();
 		$whiteList = [ 'CreateAccount', 'Preferences', 'ChangeEmail', 'Userlogin', 'Confirmemail' ];
@@ -153,43 +168,68 @@ class UserVerificationHooks {
 			}
 			return false;
 		};
-		if ( $GLOBALS['wgUserVerificationEmailConfirmToEdit']
+
+		if (
+			!empty( $GLOBALS['wgUserVerificationEmailConfirmToEdit'] )
 			&& $user->isRegistered()
 			&& !UserVerification::isAuthorizedGroup( $user )
 			&& !UserVerification::isVerified( $user )
 			&& !$user->getEmailAuthenticationTimestamp()
 			&& !$isWhiteList()
 		) {
-			$labelHtml = wfMessage( 'userverification-sitenotice-require-emailconfirmatio-link-text' )->text();
+			$labelHtml = wfMessage( 'userverification-sitenotice-require-emailconfirmation-link-text' )->text();
 
 			if ( !Sanitizer::validateEmail( $user->getEmail() ) ) {
-				$titleReturn = SpecialPage::getTitleFor( 'ConfirmEmail' );
+				$titleReturn = SpecialPage::getTitleFor( 'Confirmemail' );
 				$query_ = [ 'return' => $titleReturn->getFullText() ];
 				$title_ = SpecialPage::getTitleFor( 'ChangeEmail' );
 				$link = LinkerClass::link( $title_, $labelHtml, [], $query_ );
 			} else {
 				$query_ = [ 'return' => $title->getFullText() ];
-				$title_ = SpecialPage::getTitleFor( 'ConfirmEmail' );
+				$title_ = SpecialPage::getTitleFor( 'Confirmemail' );
 				$link = LinkerClass::link( $title_, $labelHtml, [], $query_ );
 			}
-			$siteNotice = '<div class="userverification-sitenotice">'
-				// UserVerification::addHeaditem is used to retrieve
-				// the required styles before page loads
-				. new \OOUI\MessageWidget( [
-				'type' => 'warning',
-				'icon' => 'info',
-				'label' => new OOUI\HtmlSnippet(
-					wfMessage( 'userverification-sitenotice-require-emailconfirmation', $link )->text()
-				)
-			] ) . '</div>';
 
-			$out = $skin->getOutput();
-			\UserVerification::addJsConfigVars( $out, $user );
-
-			$out->addModules( [ 'ext.UserVerification' ] );
+			$siteNotice = $renderMessage( wfMessage( 'userverification-sitenotice-require-emailconfirmation', $link )->text() );
 
 			return false;
 		}
+
+		if (
+			in_array( 'edit', $GLOBALS['wgUserVerificationRequireUserVerifiedActions'] ) &&
+			$user->isRegistered() &&
+			!UserVerification::isAuthorizedGroup( $user ) &&
+			!UserVerification::isVerified( $user ) &&
+			!$title->isSpecial( 'UserVerification' ) &&
+			!$isWhiteList()
+		) {
+			$message = wfMessage( 'userverification-verification-edit',
+				'{{#userverificationquerylink:Special:UserVerification|continue|return=' . $title->getFullText() . '}}'
+			)->text();
+
+			$siteNotice = $renderMessage( $message );
+
+			return false;
+		}
+
+		if (
+			!empty( $GLOBALS['wgUserVerificationManualConfirmToEdit'] )
+			&& $user->isRegistered()
+			&& !UserVerification::isAuthorizedGroup( $user )
+			&& !UserVerification::isVerified( $user )
+			&& !$user->getEmailAuthenticationTimestamp()
+			&& !$isWhiteList()
+		) {
+			$message = !empty( $GLOBALS['wgUserVerificationManualConfirmationEmail'] ) ?
+				[ 'userverification-sitenotice-requires-manualconfirmation-email',
+					str_replace( '@', '[at]', $GLOBALS['wgUserVerificationManualConfirmationEmail'] )
+				] : [ 'userverification-sitenotice-requires-manualconfirmation' ];
+
+			$siteNotice = $renderMessage( wfMessage( ...$message )->text() );
+
+			return false;
+		}
+
 		return true;
 	}
 
@@ -244,10 +284,11 @@ class UserVerificationHooks {
 
 		// *** this seems the only way
 		if ( $action === 'edit' ) {
-			if ( $GLOBALS['wgUserVerificationEmailConfirmToEdit']
-				&& !UserVerification::isAuthorizedGroup( $user )
-				&& !UserVerification::isVerified( $user )
-				&& !$user->getEmailAuthenticationTimestamp()
+			if (
+				!empty( $GLOBALS['wgUserVerificationEmailConfirmToEdit'] ) &&
+				!UserVerification::isAuthorizedGroup( $user ) &&
+				!UserVerification::isVerified( $user ) &&
+				!$user->getEmailAuthenticationTimestamp()
 			) {
 				$result = [ 'confirmedittext' ];
 				return false;
@@ -257,16 +298,20 @@ class UserVerificationHooks {
 		if ( in_array( $action, $GLOBALS['wgUserVerificationRequireUserVerifiedActions'] )
 			&& !UserVerification::isAuthorizedGroup( $user )
 			&& !UserVerification::isVerified( $user )
+			&& !$title->isSpecial( 'UserVerification' )
 		) {
 			$status = UserVerification::getStatus( $user );
 			$specialPage = SpecialPage::getTitleFor( 'UserVerification' );
 			$url = wfAppendQuery( $specialPage->getLocalURL(),
 				[ 'return' . $title->getFullText() ] );
 
-			$result = [ 'userverifiedtoedittext', $status !== 'pending' ?
-				'{{#userverificationquerylink:Special:UserVerification|continue|return={{FULLPAGENAME}}}}'
-				: wfMessage( 'userverifiedtoreadtext-pending' )->text()
-				];
+			$result = [ 'userverification-verification-' .
+				( in_array( $action, [ 'edit', 'read' ] ) ? $action : 'action' ),
+				$status !== 'pending' ?
+				'{{#userverificationquerylink:Special:UserVerification|continue|return=' . $title->getFullText() . '}}'
+				: wfMessage( 'serverification-verification-pending' )->text()
+			];
+
 			return false;
 		}
 	}
@@ -279,13 +324,21 @@ class UserVerificationHooks {
 	 */
 	public static function onUserLoginComplete( User &$user, string &$injectHtml, bool $direct ) {
 		// redirect to Special:ConfirmEmail
-		if ( $GLOBALS['wgUserVerificationEmailConfirmToEdit']
-			&& !$user->isEmailConfirmed() ) {
+		if (
+			!empty( $GLOBALS['wgUserVerificationEmailConfirmToEdit'] ) &&
+			!$user->isEmailConfirmed()
+		) {
 			$webRequest = RequestContext::getMain()->getRequest();
 			$response = $webRequest->response();
 			$title = SpecialPage::getTitleFor( 'Confirmemail' );
 			$response->header( 'Location: ' . $title->getLocalURL() );
 		}
+
+		// if (
+		// !empty( $GLOBALS['wgUserVerificationTOTPEnabledToEdit'] ) &&
+		// !\UserVerification::isTOTPEnabled( $user )
+		// ) {
+		// }
 	}
 
 	/**

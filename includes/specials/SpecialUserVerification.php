@@ -94,12 +94,12 @@ class SpecialUserVerification extends UnlistedSpecialPage {
 			$out->addHTML( $this->userVerificationForm( $request, $data ) );
 
 		} else {
-			// $out->addWikiMsg( 'userverifiedtoreadtext-pending' );
+			// $out->addWikiMsg( 'userverification-verification-pending' );
 			$out->addHTML( '<br />' );
 			$out->addHTML( new \OOUI\MessageWidget( [
 				'type' => 'notice',
 				'icon' => 'info',
-				'label' => $this->msg( 'userverifiedtoreadtext-pending' )->text()
+				'label' => $this->msg( 'userverification-verification-pending' )->text()
 			] ) );
 		}
 	}
@@ -111,14 +111,13 @@ class SpecialUserVerification extends UnlistedSpecialPage {
 	 */
 	protected function userVerificationForm( $request, $data ) {
 		// phpcs:ignore MediaWiki.NamingConventions.ValidGlobalName.allowedPrefix, MediaWiki.Usage.ExtendClassUsage.FunctionConfigUsage
-		global $Countries;
+		global $wgUserVerificationCountries;
 
 		$countries = [
 			// &nbsp;
 			' ' => ''
 		];
-		$countries += array_flip( (array)$Countries );
-
+		$countries += array_flip( (array)$wgUserVerificationCountries );
 		$formDescriptor = [];
 
 		// sectionUser = 'userverification-special-manage-verification-form-section-name-data';

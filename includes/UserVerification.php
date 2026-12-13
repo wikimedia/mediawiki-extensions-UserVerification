@@ -18,12 +18,13 @@
  * @file
  * @ingroup extensions
  * @author thomas-topway-it <support@topway.it>
- * @copyright Copyright ©2024-2025, https://wikisphere.org
+ * @copyright Copyright ©2024-2026, https://wikisphere.org
  */
 
 use Defuse\Crypto\Crypto;
 use Defuse\Crypto\Key;
 use Defuse\Crypto\KeyProtectedByPassword;
+use MediaWiki\Extension\OATHAuth\OATHUserRepository;
 use MediaWiki\Extension\UserVerification\Aliases\Linker as LinkerClass;
 use MediaWiki\Extension\UserVerification\Aliases\Title as TitleClass;
 use MediaWiki\MainConfigNames;
@@ -118,6 +119,38 @@ class UserVerification {
 	public static function isVerified( $user ) {
 		$status = self::getStatus( $user );
 		return ( $status === 'verified' || $status === 'not_required' );
+	}
+
+	/**
+	 * @return bool
+	 */
+	public static function isOATHAuthExtensionInstalled() {
+		return (
+			MediaWikiServices::getInstance()->getExtensionRegistry()->isLoaded( 'OATHAuth' ) &&
+			self::getDB( DB_REPLICA )->tableExists( 'oathauth_devices' )
+		);
+	}
+
+	/**
+	 * @param User $user
+	 * @param OATHUserRepository|null $oathUserRepository
+	 * @return bool
+	 */
+	public static function isTOTPEnabled( $user, $oathUserRepository = null ) {
+		if (
+			self::isOATHAuthExtensionInstalled() &&
+			$user->isRegistered()
+		) {
+			if ( !$oathUserRepository ) {
+				$services = MediaWikiServices::getInstance();
+				$oathUserRepository = $services->getService( 'OATHUserRepository' );
+			}
+			$oathUser = $oathUserRepository->findByUser( $user );
+
+			return $oathUser->isTwoFactorAuthEnabled();
+		}
+
+		return false;
 	}
 
 	/**

@@ -76,7 +76,7 @@ class UserPager extends TablePager {
 
 		$pout = new ParserOutput;
 		// $navigation .
-		$pout->setText( $body . $navigation );
+		$pout->setRawText( $body . $navigation );
 		$pout->addModuleStyles( $this->getModuleStyles() );
 		return $pout;
 	}
